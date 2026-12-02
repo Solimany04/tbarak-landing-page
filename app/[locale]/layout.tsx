@@ -1,14 +1,12 @@
-import { IBM_Plex_Sans_Arabic } from "next/font/google";
-
+import { preload } from "react-dom";
 import { DirectionProvider } from "@/components/ui/direction"
-import "flag-icons/css/flag-icons.min.css";
 import type { Metadata, Viewport } from "next";
 import "../globals.css";
-import { SpeedInsights } from '@vercel/speed-insights/next';
 import { hasLocale, NextIntlClientProvider } from 'next-intl';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { routing } from '@/i18n/routing';
+import { criticalFonts, DEFERRED_STYLESHEET } from '@/lib/fonts';
 import {
   OG_IMAGE,
   OG_LOCALE,
@@ -18,11 +16,14 @@ import {
   localePath,
 } from '@/lib/site';
 
-const ibmPlexSansArabic = IBM_Plex_Sans_Arabic({
-  subsets: ["arabic", "latin"],
-  weight: ["100", "200", "300", "400", "500", "600", "700"],
-  variable: "--font-ibm-plex-sans-arabic",
-});
+// Attaches every font face (see lib/fonts.ts) on the visitor's first scroll,
+// touch or key press, or 5 s after "load". The hero already has its faces;
+// the rest is below the fold. Swapping fonts relayouts the whole page, and
+// doing it during the load (worse: before the first paint, which held that
+// paint back by about a second in Chrome) cost both real visitors and
+// PageSpeed. As a print stylesheet it is fetched at the lowest priority and
+// switches to "all" once it has arrived.
+const loadDeferredFonts = `(function(){var d=0,e=["scroll","pointerdown","keydown","touchstart"];function f(){if(d)return;d=1;e.forEach(function(n){removeEventListener(n,f,true)});var l=document.createElement("link");l.rel="stylesheet";l.media="print";l.onload=function(){l.media="all"};l.href="${DEFERRED_STYLESHEET}";document.head.appendChild(l)}e.forEach(function(n){addEventListener(n,f,{capture:true,passive:true,once:true})});addEventListener("load",function(){setTimeout(f,5000)})})()`;
 
 // Everything below is resolved at build time: one <head> per exported locale.
 export async function generateMetadata({
@@ -108,16 +109,24 @@ export default async function RootLayout({
   // without request-time state, which is what makes static rendering possible.
   setRequestLocale(locale);
   const dir = locale === "ar" ? "rtl" : "ltr";
+  // IBM Plex Sans Arabic: only this locale's 400/500 faces are needed for the
+  // first paint; they are declared inline and preloaded, the rest load later.
+  const fonts = criticalFonts(locale);
+  for (const href of fonts.urls) preload(href, { as: "font", type: "font/woff2" });
 
   return (
-    <html lang={locale} className={ibmPlexSansArabic.variable} dir={dir}>
-      <body
-        className={`${ibmPlexSansArabic.variable} antialiased`}
-      >
+    <html lang={locale} dir={dir}>
+      <head>
+        <style dangerouslySetInnerHTML={{ __html: fonts.css }} />
+        <script dangerouslySetInnerHTML={{ __html: loadDeferredFonts }} />
+        <noscript>
+          <link rel="stylesheet" href={DEFERRED_STYLESHEET} />
+        </noscript>
+      </head>
+      <body className="antialiased">
         <NextIntlClientProvider>
           <DirectionProvider dir={dir}>
             {children}
-            <SpeedInsights />
           </DirectionProvider>
         </NextIntlClientProvider>
       </body>
